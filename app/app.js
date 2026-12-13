@@ -21,7 +21,11 @@
   var maxTimer = null;
   var closing = false;
 
+  var T0 = Date.now();
+  var RUN = Math.random().toString(36).substring(2, 6);
+
   function log(msg) {
+    msg = "[" + RUN + " +" + ((Date.now() - T0) / 1000).toFixed(1) + "s] " + msg;
     console.log("[camerapopup] " + msg);
     var url = settings.logUrl;
     if (!url) { return; }
@@ -401,6 +405,58 @@
       closeApp();
     }
   });
+
+
+  /* ---------- diagnose: waarom laadt webOS de app opnieuw? ---------- */
+  function beacon(msg) {
+    var url = settings.logUrl;
+    if (!url) { return; }
+    msg = "[" + RUN + " +" + ((Date.now() - T0) / 1000).toFixed(1) + "s] " + msg;
+    try {
+      if (navigator.sendBeacon) {
+        navigator.sendBeacon(url + "?m=" + encodeURIComponent(msg), "");
+        return;
+      }
+    } catch (e) {}
+    log(msg);
+  }
+  try {
+    var nav = performance.navigation ? performance.navigation.type : "?";
+    log("diag nav=" + nav + " referrer=" + document.referrer +
+        " hidden=" + document.hidden + " focus=" + document.hasFocus());
+    if (window.PalmSystem) {
+      var keys = [];
+      for (var k in PalmSystem) { keys.push(k); }
+      log("diag PalmSystem: " + keys.join(",").substring(0, 900));
+      log("diag launchParams=" + PalmSystem.launchParams +
+          " launchReason=" + PalmSystem.launchReason +
+          " windowOrientation=" + PalmSystem.windowOrientation);
+    }
+    if (window.webOSSystem) {
+      var k2 = [];
+      for (var j in webOSSystem) { k2.push(j); }
+      log("diag webOSSystem: " + k2.join(",").substring(0, 900));
+    }
+  } catch (e) { log("diag fout " + e); }
+
+  ["webOSLaunch", "webOSRelaunch", "visibilitychange", "focus", "blur",
+   "webOSLocaleChange", "keyboardStateChange"].forEach(function (evName) {
+    var target = (evName === "focus" || evName === "blur") ? window : document;
+    target.addEventListener(evName, function (ev) {
+      var d = "";
+      try { d = JSON.stringify(ev.detail || ""); } catch (e) {}
+      log("event " + evName + " hidden=" + document.hidden + " " + d.substring(0, 200));
+    });
+  });
+  ["pagehide", "beforeunload", "unload"].forEach(function (evName) {
+    window.addEventListener(evName, function () { beacon("event " + evName); });
+  });
+  var beat = 0;
+  var hb = setInterval(function () {
+    beat++;
+    log("tik hidden=" + document.hidden + " focus=" + document.hasFocus());
+    if (beat >= 8) { clearInterval(hb); }
+  }, 1000);
 
   var initial = (window.PalmSystem && window.PalmSystem.launchParams) || null;
   if (!initial && location.search.length > 1) {
