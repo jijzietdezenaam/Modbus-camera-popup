@@ -61,6 +61,7 @@
       maxSeconds: Number(p.maxSeconds || CFG.maxSeconds || 600),
       tileHeight: Number(p.tileHeight || CFG.tileHeight || 0.34),
       fallbackAfter: Number(p.fallbackAfter || CFG.fallbackAfter || 8),
+      mode: p.mode || CFG.mode || "mjpeg",
       debug: !!p.debug,
       logUrl: p.logUrl !== undefined ? p.logUrl : (CFG.logUrl || "")
     };
@@ -137,6 +138,8 @@
 
     tilesEl.appendChild(tile);
     setTimeout(function () { tile.classList.add("show"); }, 30);
+
+    if (settings.mode !== "mse") { useMjpeg(cam); return; }
 
     var supported = CODECS.filter(function (c) {
       return window.MediaSource &&
@@ -284,19 +287,69 @@
     cam.video.removeAttribute("src");
     cam.video.style.display = "none";
 
-    log(cam.name + ": overschakelen op MJPEG");
     var img = document.createElement("img");
-    img.onerror = function () { log(cam.name + ": MJPEG-fout"); };
-    img.onload = function () {
-      cam.status.style.display = "none";
+    cam.img = img;
+    cam.tile.insertBefore(img, cam.status);
+    var loaded = false;
+
+    function fit() {
       if (img.naturalWidth && img.naturalHeight) {
         cam.tile.style.width =
           (settings.tileHeight * 100 * img.naturalWidth / img.naturalHeight) + "vh";
       }
+    }
+
+    img.onload = function () {
+      if (!loaded) {
+        loaded = true;
+        cam.status.style.display = "none";
+        log(cam.name + ": MJPEG-beeld " + img.naturalWidth + "x" + img.naturalHeight);
+      }
+      fit();
     };
+    img.onerror = function () {
+      log(cam.name + ": MJPEG-fout, over op losse beelden");
+      usePolling(cam);
+    };
+    log(cam.name + ": MJPEG starten");
     img.src = settings.go2rtc + "/api/stream.mjpeg?src=" + encodeURIComponent(cam.name);
-    cam.img = img;
-    cam.tile.insertBefore(img, cam.status);
+
+    cam.fbTimer = setTimeout(function () {
+      if (!loaded && !cam.stopped) {
+        log(cam.name + ": geen MJPEG na " + settings.fallbackAfter + " s, over op losse beelden");
+        usePolling(cam);
+      }
+    }, settings.fallbackAfter * 1000);
+  }
+
+  // Laatste terugval: steeds een losse JPEG ophalen (dubbel gebufferd, geen flikkering)
+  function usePolling(cam) {
+    if (cam.polling || cam.stopped) { return; }
+    cam.polling = true;
+    clearTimeout(cam.fbTimer);
+    if (cam.img) { cam.img.onload = cam.img.onerror = null; cam.img.src = ""; }
+    var img = cam.img;
+    var first = true;
+
+    function next() {
+      if (cam.stopped) { return; }
+      var tmp = new Image();
+      tmp.onload = function () {
+        img.src = tmp.src;
+        if (first) {
+          first = false;
+          cam.status.style.display = "none";
+          log(cam.name + ": losse beelden " + tmp.naturalWidth + "x" + tmp.naturalHeight);
+          cam.tile.style.width =
+            (settings.tileHeight * 100 * tmp.naturalWidth / tmp.naturalHeight) + "vh";
+        }
+        cam.retry = setTimeout(next, 250);
+      };
+      tmp.onerror = function () { cam.retry = setTimeout(next, 1000); };
+      tmp.src = settings.go2rtc + "/api/frame.jpeg?src=" +
+        encodeURIComponent(cam.name) + "&t=" + Date.now();
+    }
+    next();
   }
 
   function stopCam(name) {

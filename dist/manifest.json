@@ -1,15 +1,15 @@
 {
   "id": "nl.jijzietdezenaam.camerapopup",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "type": "web",
   "title": "Camera Popup",
   "appDescription": "Live camerabeeld (go2rtc) als overlay, aangestuurd door Home Assistant.",
   "iconUri": "https://raw.githubusercontent.com/jijzietdezenaam/modbus-camera-popup/main/app/largeIcon.png",
   "sourceUrl": "https://github.com/jijzietdezenaam/modbus-camera-popup",
   "rootRequired": false,
-  "ipkUrl": "https://raw.githubusercontent.com/jijzietdezenaam/modbus-camera-popup/main/dist/nl.jijzietdezenaam.camerapopup_1.0.3_all.ipk",
+  "ipkUrl": "https://raw.githubusercontent.com/jijzietdezenaam/modbus-camera-popup/main/dist/nl.jijzietdezenaam.camerapopup_1.0.4_all.ipk",
   "ipkHash": {
-    "sha256": "299b93d3c7472766901938258bc2bbb5f08d5196babd866520c57109a44a7872"
+    "sha256": "ea665dc72cb6a662be53df2261fad39cbe4d6b09736d8720a54e235cfa4f9079"
   },
-  "ipkSize": 14060
+  "ipkSize": 14582
 }

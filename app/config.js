@@ -19,6 +19,11 @@ window.POPUP_CONFIG = {
   // Logregels naar Home Assistant (webhook), voor foutzoeken. Leeg = uit.
   logUrl: "http://10.10.2.72:8123/api/webhook/camerapopup_log",
 
-  // Als er na zoveel seconden nog geen beeld is: overschakelen op MJPEG
+  // "mjpeg" (standaard): beeld als afbeelding, gebruikt de videodecoder van de
+  // tv niet, dus wat je kijkt blijft gewoon spelen.
+  // "mse": echte video via go2rtc; pauzeert op webOS de app eronder.
+  mode: "mjpeg",
+
+  // Als er na zoveel seconden nog geen beeld is: volgende methode proberen
   fallbackAfter: 8
 };
