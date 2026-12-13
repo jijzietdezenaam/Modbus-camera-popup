@@ -17,12 +17,18 @@
 
   var tilesEl = document.getElementById("tiles");
   var active = {};        // streamnaam -> camera-object
-  var settings = {};
+  var settings = { logUrl: CFG.logUrl || "" };
   var maxTimer = null;
   var closing = false;
 
   function log(msg) {
-    if (settings.debug) { console.log("[camerapopup] " + msg); }
+    console.log("[camerapopup] " + msg);
+    var url = settings.logUrl;
+    if (!url) { return; }
+    try {
+      // Beeld-request: geen CORS nodig, werkt vanaf file://
+      new Image().src = url + "?m=" + encodeURIComponent(msg) + "&t=" + Date.now();
+    } catch (e) {}
   }
 
   /* ---------- parameters ---------- */
@@ -55,7 +61,8 @@
       maxSeconds: Number(p.maxSeconds || CFG.maxSeconds || 600),
       tileHeight: Number(p.tileHeight || CFG.tileHeight || 0.34),
       fallbackAfter: Number(p.fallbackAfter || CFG.fallbackAfter || 8),
-      debug: !!p.debug
+      debug: !!p.debug,
+      logUrl: p.logUrl !== undefined ? p.logUrl : (CFG.logUrl || "")
     };
 
     var cams = normaliseCams(p.cams);
@@ -104,6 +111,13 @@
       }
     });
     tile.appendChild(video);
+    video.addEventListener("playing", function () {
+      log(name + ": video speelt " + video.videoWidth + "x" + video.videoHeight);
+    });
+    video.addEventListener("error", function () {
+      var err = video.error;
+      log(name + ": video-fout " + (err ? err.code + " " + (err.message || "") : "?"));
+    });
 
     var status = document.createElement("div");
     status.className = "status";
@@ -128,6 +142,8 @@
       return window.MediaSource &&
         MediaSource.isTypeSupported('video/mp4; codecs="' + c + '"');
     });
+    log(name + ": MSE-codecs " + (supported.join(",") || "geen") +
+        " | MediaSource=" + !!window.MediaSource);
     if (!supported.length) { useMjpeg(cam); return; }
     cam.codecs = supported.join(",");
 
@@ -148,7 +164,10 @@
     ws.binaryType = "arraybuffer";
     cam.ws = ws;
 
+    ws.onerror = function () { log(cam.name + ": websocket-fout"); };
+
     ws.onopen = function () {
+      log(cam.name + ": websocket open");
       ws.send(JSON.stringify({ type: "mse", value: cam.codecs }));
     };
 
@@ -156,6 +175,7 @@
       if (typeof ev.data === "string") {
         var msg;
         try { msg = JSON.parse(ev.data); } catch (e) { return; }
+        log(cam.name + ": bericht " + ev.data.substring(0, 120));
         if (msg.type === "mse") {
           setupMse(cam, msg.value);
         } else if (msg.type === "error") {
@@ -168,8 +188,9 @@
       pump(cam);
     };
 
-    ws.onclose = function () {
+    ws.onclose = function (ce) {
       if (cam.stopped || cam.mjpeg) { return; }
+      log(cam.name + ": websocket dicht code=" + ce.code);
       cam.status.textContent = "Opnieuw verbinden…";
       resetMse(cam);
       cam.retry = setTimeout(function () { connect(cam); }, 2000);
@@ -234,6 +255,7 @@
         if (!cam.gotData) {
           cam.gotData = true;
           cam.status.style.display = "none";
+          log(cam.name + ": eerste data ontvangen");
         }
       }
     } catch (e) {
@@ -262,7 +284,9 @@
     cam.video.removeAttribute("src");
     cam.video.style.display = "none";
 
+    log(cam.name + ": overschakelen op MJPEG");
     var img = document.createElement("img");
+    img.onerror = function () { log(cam.name + ": MJPEG-fout"); };
     img.onload = function () {
       cam.status.style.display = "none";
       if (img.naturalWidth && img.naturalHeight) {
@@ -335,5 +359,8 @@
     });
     initial = q;
   }
+  log("start v" + ((window.PalmSystem && PalmSystem.identifier) || "") +
+      " ua=" + navigator.userAgent.substring(0, 120) +
+      " scherm=" + window.innerWidth + "x" + window.innerHeight);
   apply(initial);
 })();

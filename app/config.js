@@ -16,6 +16,9 @@ window.POPUP_CONFIG = {
   // Popup sluit zichzelf altijd na zoveel seconden zonder nieuwe opdracht
   maxSeconds: 600,
 
+  // Logregels naar Home Assistant (webhook), voor foutzoeken. Leeg = uit.
+  logUrl: "http://10.10.2.72:8123/api/webhook/camerapopup_log",
+
   // Als er na zoveel seconden nog geen beeld is: overschakelen op MJPEG
   fallbackAfter: 8
 };
