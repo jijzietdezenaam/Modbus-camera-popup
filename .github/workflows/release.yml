@@ -35,6 +35,8 @@ jobs:
       - name: Build IPK
         if: steps.v.outputs.exists == 'false'
         run: python3 tools/build.py
+        env:
+          IPK_BASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/v${{ steps.v.outputs.version }}
       - uses: softprops/action-gh-release@v2
         if: steps.v.outputs.exists == 'false'
         with:

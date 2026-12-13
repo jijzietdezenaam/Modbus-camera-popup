@@ -125,11 +125,13 @@ def write_feeds(ipk_name, ipk):
         "iconUri": RAW + "/app/largeIcon.png",
         "sourceUrl": GH,
         "rootRequired": False,
-        "ipkUrl": "%s/dist/%s" % (RAW, ipk_name),
+        "ipkUrl": "%s/%s" % (os.environ.get("IPK_BASE_URL", RAW + "/dist"), ipk_name),
         "ipkHash": {"sha256": hashlib.sha256(data).hexdigest()},
         "ipkSize": len(data),
     }
     json.dump(manifest, open(os.path.join(DIST, "manifest.json"), "w"), indent=2)
+    if os.environ.get("IPK_BASE_URL"):
+        return  # release-build: alleen dist/, de Homebrew-feed in git blijft ongemoeid
 
     os.makedirs(REPO, exist_ok=True)
     feed = {
