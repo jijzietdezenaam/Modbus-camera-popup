@@ -361,7 +361,7 @@
     if (cam.ws) { try { cam.ws.close(); } catch (e) {} }
     resetMse(cam);
     cam.video.removeAttribute("src");
-    if (cam.img) { cam.img.src = ""; }
+    if (cam.img) { cam.img.onload = cam.img.onerror = null; cam.img.src = ""; }
     cam.tile.classList.remove("show");
     var tile = cam.tile;
     setTimeout(function () { if (tile.parentNode) { tile.parentNode.removeChild(tile); } }, 400);
@@ -416,4 +416,10 @@
       " ua=" + navigator.userAgent.substring(0, 120) +
       " scherm=" + window.innerWidth + "x" + window.innerHeight);
   apply(initial);
+
+  // webOS laten weten dat de app klaar is (anders kan hij hem opnieuw laden)
+  try {
+    if (window.webOSSystem && webOSSystem.stageReady) { webOSSystem.stageReady(); }
+    else if (window.PalmSystem && PalmSystem.stageReady) { PalmSystem.stageReady(); }
+  } catch (e) {}
 })();

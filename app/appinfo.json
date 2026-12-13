@@ -1,6 +1,6 @@
 {
   "id": "nl.jijzietdezenaam.camerapopup",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "vendor": "jijzietdezenaam",
   "type": "web",
   "main": "index.html",
@@ -11,5 +11,6 @@
   "disableBackHistoryAPI": true,
   "defaultWindowType": "overlay",
   "noSplashOnLaunch": true,
-  "spinnerOnLaunch": false
+  "spinnerOnLaunch": false,
+  "handlesRelaunch": true
 }
