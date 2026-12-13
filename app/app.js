@@ -407,56 +407,28 @@
   });
 
 
-  /* ---------- diagnose: waarom laadt webOS de app opnieuw? ---------- */
-  function beacon(msg) {
-    var url = settings.logUrl;
-    if (!url) { return; }
-    msg = "[" + RUN + " +" + ((Date.now() - T0) / 1000).toFixed(1) + "s] " + msg;
-    try {
-      if (navigator.sendBeacon) {
-        navigator.sendBeacon(url + "?m=" + encodeURIComponent(msg), "");
-        return;
-      }
-    } catch (e) {}
-    log(msg);
+  function hasCams(p) {
+    p = parseParams(p);
+    return p.cams !== undefined && p.cams !== null;
   }
-  try {
-    var nav = performance.navigation ? performance.navigation.type : "?";
-    log("diag nav=" + nav + " referrer=" + document.referrer +
-        " hidden=" + document.hidden + " focus=" + document.hasFocus());
-    if (window.PalmSystem) {
-      var keys = [];
-      for (var k in PalmSystem) { keys.push(k); }
-      log("diag PalmSystem: " + keys.join(",").substring(0, 900));
-      log("diag launchParams=" + PalmSystem.launchParams +
-          " launchReason=" + PalmSystem.launchReason +
-          " windowOrientation=" + PalmSystem.windowOrientation);
-    }
-    if (window.webOSSystem) {
-      var k2 = [];
-      for (var j in webOSSystem) { k2.push(j); }
-      log("diag webOSSystem: " + k2.join(",").substring(0, 900));
-    }
-  } catch (e) { log("diag fout " + e); }
 
-  ["webOSLaunch", "webOSRelaunch", "visibilitychange", "focus", "blur",
-   "webOSLocaleChange", "keyboardStateChange"].forEach(function (evName) {
-    var target = (evName === "focus" || evName === "blur") ? window : document;
-    target.addEventListener(evName, function (ev) {
-      var d = "";
-      try { d = JSON.stringify(ev.detail || ""); } catch (e) {}
-      log("event " + evName + " hidden=" + document.hidden + " " + d.substring(0, 200));
-    });
+  var started = false;
+  function startWith(params, source) {
+    started = true;
+    log("parameters via " + source + ": " + JSON.stringify(parseParams(params)));
+    apply(params);
+  }
+
+  // webOS stuurt de parameters soms pas met 'webOSLaunch' (na het laden van de
+  // pagina) in plaats van in PalmSystem.launchParams.
+  document.addEventListener("webOSLaunch", function (ev) {
+    var d = ev.detail;
+    if (hasCams(d)) {
+      startWith(d, "webOSLaunch");
+    } else if (!started) {
+      startWith({}, "webOSLaunch (geen camera's: testmodus)");
+    }
   });
-  ["pagehide", "beforeunload", "unload"].forEach(function (evName) {
-    window.addEventListener(evName, function () { beacon("event " + evName); });
-  });
-  var beat = 0;
-  var hb = setInterval(function () {
-    beat++;
-    log("tik hidden=" + document.hidden + " focus=" + document.hasFocus());
-    if (beat >= 8) { clearInterval(hb); }
-  }, 1000);
 
   var initial = (window.PalmSystem && window.PalmSystem.launchParams) || null;
   if (!initial && location.search.length > 1) {
@@ -468,10 +440,15 @@
     });
     initial = q;
   }
-  log("start v" + ((window.PalmSystem && PalmSystem.identifier) || "") +
-      " ua=" + navigator.userAgent.substring(0, 120) +
-      " scherm=" + window.innerWidth + "x" + window.innerHeight);
-  apply(initial);
+  if (hasCams(initial)) {
+    startWith(initial, "launchParams");
+  } else {
+    // Nog niets: wachten op webOSLaunch; komt die niet, dan testmodus.
+    setTimeout(function () {
+      if (!started) { startWith({}, "time-out (testmodus)"); }
+    }, 3000);
+  }
+  log("start (navigatie=" + (performance.navigation ? performance.navigation.type : "?") + ")");
 
   // webOS laten weten dat de app klaar is (anders kan hij hem opnieuw laden)
   try {
