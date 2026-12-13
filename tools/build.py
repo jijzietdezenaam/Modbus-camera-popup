@@ -9,7 +9,6 @@ import gzip
 import io
 import json
 import os
-import subprocess
 import tarfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -48,7 +47,7 @@ def tar_gz(entries):
     """entries: lijst van (pad in archief, bytes of None voor map)."""
     buf = io.BytesIO()
     gz = gzip.GzipFile(fileobj=buf, mode="wb", mtime=0)
-    with tarfile.open(fileobj=gz, mode="w", format=tarfile.GNU_FORMAT) as tf:
+    with tarfile.open(fileobj=gz, mode="w", format=tarfile.USTAR_FORMAT) as tf:
         for path, data in entries:
             ti = tarfile.TarInfo(path)
             ti.uid = ti.gid = 0
@@ -69,23 +68,20 @@ def tar_gz(entries):
 def build_ipk():
     app_dir = "usr/palm/applications/%s" % APP_ID
     pkg_dir = "usr/palm/packages/%s" % APP_ID
-    entries = [("./", None)]
+    entries = []
     for d in ("usr", "usr/palm", "usr/palm/applications", app_dir,
               "usr/palm/packages", pkg_dir):
-        entries.append(("./" + d + "/", None))
+        entries.append((d + "/", None))
 
     size = 0
     for fn in sorted(os.listdir(APP)):
         data = open(os.path.join(APP, fn), "rb").read()
         size += len(data)
-        entries.append(("./%s/%s" % (app_dir, fn), data))
+        entries.append(("%s/%s" % (app_dir, fn), data))
 
-    packageinfo = {
-        "app": APP_ID, "id": APP_ID, "loc_name": info["title"],
-        "package_format_version": 2, "vendor": info["vendor"], "version": VERSION,
-    }
-    entries.append(("./%s/packageinfo.json" % pkg_dir,
-                    json.dumps(packageinfo, indent=2).encode()))
+    packageinfo = {"id": APP_ID, "version": VERSION, "app": APP_ID}
+    entries.append(("%s/packageinfo.json" % pkg_dir,
+                    (json.dumps(packageinfo, indent=2) + "\n").encode()))
 
     control = (
         "Package: %s\nVersion: %s\nSection: misc\nPriority: optional\n"
@@ -99,15 +95,20 @@ def build_ipk():
     os.makedirs(tmp, exist_ok=True)
     open(os.path.join(tmp, "debian-binary"), "wb").write(b"2.0\n")
     open(os.path.join(tmp, "control.tar.gz"), "wb").write(
-        tar_gz([("./", None), ("./control", control.encode())]))
+        tar_gz([("control", control.encode())]))
     open(os.path.join(tmp, "data.tar.gz"), "wb").write(tar_gz(entries))
 
     ipk_name = "%s_%s_all.ipk" % (APP_ID, VERSION)
     ipk = os.path.join(DIST, ipk_name)
-    if os.path.exists(ipk):
-        os.remove(ipk)
-    subprocess.check_call(["ar", "rcD", ipk, "debian-binary", "control.tar.gz",
-                           "data.tar.gz"], cwd=tmp)
+    with open(ipk, "wb") as out:
+        out.write(b"!<arch>\n")
+        for fn in ("debian-binary", "control.tar.gz", "data.tar.gz"):
+            data = open(os.path.join(tmp, fn), "rb").read()
+            hdr = "%-16s%-12d%-6s%-6s%-8s%-10d`\n" % (fn, NOW, "0", "0", "100644", len(data))
+            out.write(hdr.encode())
+            out.write(data)
+            if len(data) % 2:
+                out.write(b"\n")
     for fn in os.listdir(tmp):
         os.remove(os.path.join(tmp, fn))
     os.rmdir(tmp)
