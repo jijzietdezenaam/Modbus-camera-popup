@@ -60,10 +60,4 @@ Verhoog na elke wijziging `version` in `app/appinfo.json`, bouw opnieuw en commi
 
 ## Release maken
 
-Verhoog `version` in `app/appinfo.json`, draai `python3 tools/build.py`, commit en push. Zet daarna een tag die bij de versie past:
-
-```sh
-git tag v1.0.1 && git push origin v1.0.1
-```
-
-De GitHub Action **Release** bouwt dan de .ipk opnieuw (de build is reproduceerbaar, dus het bestand is identiek) en hangt de .ipk en `manifest.json` aan een GitHub-release. Homebrew Channel leest zelf `repo/apps.json` en `dist/` uit `main`.
+Verhoog `version` in `app/appinfo.json`, draai `python3 tools/build.py`, commit en push naar `main`. De GitHub Action **Release** ziet de nieuwe versie, bouwt de .ipk opnieuw (de build is reproduceerbaar, dus het bestand is identiek) en maakt release `v<versie>` aan met de .ipk en `manifest.json`. Homebrew Channel leest zelf `repo/apps.json` en `dist/` uit `main`.
