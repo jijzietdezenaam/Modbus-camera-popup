@@ -1,0 +1,339 @@
+/* Camera Popup – overlay-app voor LG webOS.
+ *
+ * Home Assistant start deze app met launch-parameters, bijvoorbeeld:
+ *   { "cams": ["voordeur", "voortuin"] }
+ * Een nieuwe launch terwijl de app al open is komt binnen als 'webOSRelaunch'
+ * en werkt de vensters bij. Een lege lijst sluit de app.
+ * Optioneel: go2rtc, maxSeconds, tileHeight, debug.
+ */
+(function () {
+  "use strict";
+
+  var CFG = window.POPUP_CONFIG || {};
+  var CODECS = [
+    "avc1.640029", "avc1.64002A", "avc1.640033", "avc1.4D401F", "avc1.42E01E",
+    "hvc1.1.6.L153.B0", "mp4a.40.2", "mp4a.40.5", "opus"
+  ];
+
+  var tilesEl = document.getElementById("tiles");
+  var active = {};        // streamnaam -> camera-object
+  var settings = {};
+  var maxTimer = null;
+  var closing = false;
+
+  function log(msg) {
+    if (settings.debug) { console.log("[camerapopup] " + msg); }
+  }
+
+  /* ---------- parameters ---------- */
+
+  function parseParams(raw) {
+    var p = raw;
+    if (typeof p === "string") {
+      try { p = p ? JSON.parse(p) : {}; } catch (e) { p = {}; }
+    }
+    return p || {};
+  }
+
+  function normaliseCams(cams) {
+    if (cams === undefined || cams === null) { return null; }
+    if (typeof cams === "string") {
+      cams = cams.split(",");
+    }
+    var out = [];
+    for (var i = 0; i < cams.length; i++) {
+      var c = String(cams[i]).trim();
+      if (c && out.indexOf(c) === -1) { out.push(c); }
+    }
+    return out;
+  }
+
+  function apply(rawParams) {
+    var p = parseParams(rawParams);
+    settings = {
+      go2rtc: (p.go2rtc || CFG.go2rtc || "").replace(/\/+$/, ""),
+      maxSeconds: Number(p.maxSeconds || CFG.maxSeconds || 600),
+      tileHeight: Number(p.tileHeight || CFG.tileHeight || 0.34),
+      fallbackAfter: Number(p.fallbackAfter || CFG.fallbackAfter || 8),
+      debug: !!p.debug
+    };
+
+    var cams = normaliseCams(p.cams);
+    if (cams === null) {
+      // Gestart vanuit het app-menu zonder parameters: testmodus, alle camera's 20 s.
+      cams = Object.keys(CFG.labels || {});
+      settings.maxSeconds = 20;
+    }
+    log("apply " + JSON.stringify(cams));
+
+    if (cams.length === 0) { closeApp(); return; }
+
+    // Vensters weghalen die niet meer in de lijst staan
+    Object.keys(active).forEach(function (name) {
+      if (cams.indexOf(name) === -1) { stopCam(name); }
+    });
+    // Nieuwe vensters starten, in de gevraagde volgorde
+    cams.forEach(function (name) {
+      if (!active[name]) { startCam(name); }
+    });
+    cams.forEach(function (name) { tilesEl.appendChild(active[name].tile); });
+
+    clearTimeout(maxTimer);
+    maxTimer = setTimeout(closeApp, settings.maxSeconds * 1000);
+  }
+
+  /* ---------- venster per camera ---------- */
+
+  function startCam(name) {
+    var cam = { name: name, stopped: false, queue: [], sb: null, ws: null,
+                ms: null, url: null, gotData: false, retry: null, fbTimer: null };
+
+    var tile = document.createElement("div");
+    tile.className = "tile";
+    tile.style.height = (settings.tileHeight * 100) + "vh";
+    tile.style.width = (settings.tileHeight * 100 * 0.75) + "vh";
+
+    var video = document.createElement("video");
+    video.muted = true;
+    video.autoplay = true;
+    video.setAttribute("playsinline", "");
+    video.addEventListener("loadedmetadata", function () {
+      if (video.videoWidth && video.videoHeight) {
+        var ratio = video.videoWidth / video.videoHeight;
+        tile.style.width = (settings.tileHeight * 100 * ratio) + "vh";
+      }
+    });
+    tile.appendChild(video);
+
+    var status = document.createElement("div");
+    status.className = "status";
+    status.textContent = "Verbinden…";
+    tile.appendChild(status);
+
+    var label = document.createElement("div");
+    label.className = "label";
+    label.innerHTML = '<span class="dot"></span>';
+    label.appendChild(document.createTextNode((CFG.labels && CFG.labels[name]) || name));
+    tile.appendChild(label);
+
+    cam.tile = tile;
+    cam.video = video;
+    cam.status = status;
+    active[name] = cam;
+
+    tilesEl.appendChild(tile);
+    setTimeout(function () { tile.classList.add("show"); }, 30);
+
+    var supported = CODECS.filter(function (c) {
+      return window.MediaSource &&
+        MediaSource.isTypeSupported('video/mp4; codecs="' + c + '"');
+    });
+    if (!supported.length) { useMjpeg(cam); return; }
+    cam.codecs = supported.join(",");
+
+    cam.fbTimer = setTimeout(function () {
+      if (!cam.gotData && !cam.stopped) { log(name + ": geen beeld, MJPEG"); useMjpeg(cam); }
+    }, settings.fallbackAfter * 1000);
+
+    connect(cam);
+  }
+
+  function connect(cam) {
+    if (cam.stopped || cam.mjpeg) { return; }
+    var wsUrl = settings.go2rtc.replace(/^http/, "ws") +
+      "/api/ws?src=" + encodeURIComponent(cam.name);
+    log(cam.name + ": " + wsUrl);
+
+    var ws = new WebSocket(wsUrl);
+    ws.binaryType = "arraybuffer";
+    cam.ws = ws;
+
+    ws.onopen = function () {
+      ws.send(JSON.stringify({ type: "mse", value: cam.codecs }));
+    };
+
+    ws.onmessage = function (ev) {
+      if (typeof ev.data === "string") {
+        var msg;
+        try { msg = JSON.parse(ev.data); } catch (e) { return; }
+        if (msg.type === "mse") {
+          setupMse(cam, msg.value);
+        } else if (msg.type === "error") {
+          log(cam.name + ": go2rtc fout " + msg.value);
+          useMjpeg(cam);
+        }
+        return;
+      }
+      cam.queue.push(ev.data);
+      pump(cam);
+    };
+
+    ws.onclose = function () {
+      if (cam.stopped || cam.mjpeg) { return; }
+      cam.status.textContent = "Opnieuw verbinden…";
+      resetMse(cam);
+      cam.retry = setTimeout(function () { connect(cam); }, 2000);
+    };
+  }
+
+  function setupMse(cam, mime) {
+    resetMse(cam);
+    var ms = new MediaSource();
+    cam.ms = ms;
+    cam.url = URL.createObjectURL(ms);
+    cam.video.src = cam.url;
+    ms.addEventListener("sourceopen", function () {
+      try {
+        var sb = ms.addSourceBuffer(mime);
+        sb.mode = "segments";
+        sb.addEventListener("updateend", function () { pump(cam); });
+        cam.sb = sb;
+        pump(cam);
+      } catch (e) {
+        log(cam.name + ": MSE kan " + mime + " niet aan");
+        useMjpeg(cam);
+      }
+    }, { once: true });
+  }
+
+  function resetMse(cam) {
+    cam.sb = null;
+    cam.queue = [];
+    if (cam.url) { URL.revokeObjectURL(cam.url); cam.url = null; }
+    cam.ms = null;
+  }
+
+  function pump(cam) {
+    var sb = cam.sb;
+    if (!sb || sb.updating) { return; }
+    var video = cam.video;
+
+    try {
+      var b = sb.buffered;
+      if (b.length) {
+        var start = b.start(0), end = b.end(b.length - 1);
+        // Buffer klein houden: alles ouder dan 10 s weg
+        if (end - start > 15 && video.currentTime - start > 10) {
+          sb.remove(start, video.currentTime - 5);
+          return; // pump draait opnieuw na updateend
+        }
+        // Bij live-rand blijven
+        if (end - video.currentTime > 1.5) {
+          video.currentTime = end - 0.3;
+        }
+        if (video.paused) {
+          var pr = video.play();
+          if (pr && pr.catch) { pr.catch(function () {}); }
+        }
+      }
+
+      if (cam.queue.length) {
+        var data = cam.queue.length === 1 ? cam.queue[0] : concat(cam.queue);
+        cam.queue = [];
+        sb.appendBuffer(data);
+        if (!cam.gotData) {
+          cam.gotData = true;
+          cam.status.style.display = "none";
+        }
+      }
+    } catch (e) {
+      log(cam.name + ": pump " + e);
+    }
+  }
+
+  function concat(list) {
+    var len = 0, i;
+    for (i = 0; i < list.length; i++) { len += list[i].byteLength; }
+    var out = new Uint8Array(len), off = 0;
+    for (i = 0; i < list.length; i++) {
+      out.set(new Uint8Array(list[i]), off);
+      off += list[i].byteLength;
+    }
+    return out.buffer;
+  }
+
+  function useMjpeg(cam) {
+    if (cam.mjpeg || cam.stopped) { return; }
+    cam.mjpeg = true;
+    clearTimeout(cam.fbTimer);
+    clearTimeout(cam.retry);
+    if (cam.ws) { try { cam.ws.close(); } catch (e) {} }
+    resetMse(cam);
+    cam.video.removeAttribute("src");
+    cam.video.style.display = "none";
+
+    var img = document.createElement("img");
+    img.onload = function () {
+      cam.status.style.display = "none";
+      if (img.naturalWidth && img.naturalHeight) {
+        cam.tile.style.width =
+          (settings.tileHeight * 100 * img.naturalWidth / img.naturalHeight) + "vh";
+      }
+    };
+    img.src = settings.go2rtc + "/api/stream.mjpeg?src=" + encodeURIComponent(cam.name);
+    cam.img = img;
+    cam.tile.insertBefore(img, cam.status);
+  }
+
+  function stopCam(name) {
+    var cam = active[name];
+    if (!cam) { return; }
+    cam.stopped = true;
+    clearTimeout(cam.retry);
+    clearTimeout(cam.fbTimer);
+    if (cam.ws) { try { cam.ws.close(); } catch (e) {} }
+    resetMse(cam);
+    cam.video.removeAttribute("src");
+    if (cam.img) { cam.img.src = ""; }
+    cam.tile.classList.remove("show");
+    var tile = cam.tile;
+    setTimeout(function () { if (tile.parentNode) { tile.parentNode.removeChild(tile); } }, 400);
+    delete active[name];
+  }
+
+  /* ---------- sluiten ---------- */
+
+  function closeApp() {
+    if (closing) { return; }
+    closing = true;
+    Object.keys(active).forEach(stopCam);
+    setTimeout(function () {
+      try { window.close(); } catch (e) {}
+      // Mocht window.close niet werken: via de launcher
+      try {
+        if (window.PalmServiceBridge) {
+          var bridge = new PalmServiceBridge();
+          bridge.call("luna://com.webos.applicationManager/closeByAppId",
+            JSON.stringify({ id: "nl.jijzietdezenaam.camerapopup" }));
+        }
+      } catch (e2) {}
+    }, 450);
+  }
+
+  /* ---------- events ---------- */
+
+  document.addEventListener("webOSRelaunch", function (ev) {
+    closing = false;
+    apply(ev.detail);
+  });
+
+  document.addEventListener("keydown", function (ev) {
+    // Terug-toets (461) of Esc sluit de popup
+    if (ev.keyCode === 461 || ev.keyCode === 27) {
+      ev.preventDefault();
+      closeApp();
+    }
+  });
+
+  var initial = (window.PalmSystem && window.PalmSystem.launchParams) || null;
+  if (!initial && location.search.length > 1) {
+    // Testen in een gewone browser: index.html?cams=voordeur,voortuin
+    var q = {};
+    location.search.substring(1).split("&").forEach(function (kv) {
+      var parts = kv.split("=");
+      q[decodeURIComponent(parts[0])] = decodeURIComponent(parts[1] || "");
+    });
+    initial = q;
+  }
+  apply(initial);
+})();

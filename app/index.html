@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Camera Popup</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: transparent !important; overflow: hidden;
+    font-family: "LG Smart UI", "Museo Sans", Arial, sans-serif;
+  }
+  #tiles {
+    position: fixed; top: 3vh; right: 2vw;
+    display: flex; flex-direction: row-reverse;
+  }
+  .tile {
+    position: relative; margin-left: 1.2vw;
+    height: 34vh; width: 25.5vh;            /* 3:4, wordt aangepast aan het beeld */
+    background: #000; border-radius: 14px; overflow: hidden;
+    box-shadow: 0 6px 30px rgba(0,0,0,.6);
+    border: 2px solid rgba(255,255,255,.25);
+    opacity: 0; transform: translateY(-12px);
+    transition: opacity .35s ease, transform .35s ease;
+  }
+  .tile.show { opacity: 1; transform: none; }
+  .tile video, .tile img {
+    width: 100%; height: 100%; object-fit: cover; display: block;
+  }
+  .label {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    padding: 1.6vh 1vw 1vh;
+    background: linear-gradient(transparent, rgba(0,0,0,.75));
+    color: #fff; font-size: 2.2vh; font-weight: 600;
+  }
+  .dot {
+    display: inline-block; width: 1.1vh; height: 1.1vh; margin-right: .6vw;
+    border-radius: 50%; background: #e53935; vertical-align: middle;
+    animation: blink 1.2s infinite;
+  }
+  .status {
+    position: absolute; top: 45%; left: 0; right: 0; text-align: center;
+    color: rgba(255,255,255,.7); font-size: 1.8vh;
+  }
+  @keyframes blink { 50% { opacity: .2; } }
+</style>
+</head>
+<body>
+<div id="tiles"></div>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
