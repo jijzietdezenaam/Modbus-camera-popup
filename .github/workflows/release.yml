@@ -1,0 +1,30 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pillow
+      - name: Build IPK
+        run: python3 tools/build.py
+      - name: Controleer dat de versie bij de tag past
+        run: |
+          v=$(python3 -c "import json;print(json.load(open('app/appinfo.json'))['version'])")
+          test "v$v" = "${GITHUB_REF_NAME}" || { echo "Tag ${GITHUB_REF_NAME} past niet bij versie $v"; exit 1; }
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.ipk
+            dist/manifest.json
+          generate_release_notes: true

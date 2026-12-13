@@ -24,7 +24,7 @@
         "rootRequired": false,
         "ipkUrl": "https://raw.githubusercontent.com/jijzietdezenaam/modbus-camera-popup/main/dist/nl.jijzietdezenaam.camerapopup_1.0.0_all.ipk",
         "ipkHash": {
-          "sha256": "ccc2b668767080ef96e1d9947663b141a08a08b4ab6fdd6f8c94f4bb18173760"
+          "sha256": "bd7153e2b2fcedab5781722eb07d676f11d2ef42535d891e156eb5b65be6f3be"
         },
         "ipkSize": 13548
       },

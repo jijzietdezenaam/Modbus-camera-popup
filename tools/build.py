@@ -5,12 +5,12 @@ Gebruik:  python3 tools/build.py
 Uitvoer:  dist/<id>_<versie>_all.ipk, dist/manifest.json, repo/apps.json
 """
 import hashlib
+import gzip
 import io
 import json
 import os
 import subprocess
 import tarfile
-import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.path.join(ROOT, "app")
@@ -22,12 +22,14 @@ RAW = "https://raw.githubusercontent.com/jijzietdezenaam/modbus-camera-popup/mai
 
 info = json.load(open(os.path.join(APP, "appinfo.json")))
 APP_ID, VERSION = info["id"], info["version"]
-NOW = int(time.time())
+NOW = 1700000000  # vaste tijd: zelfde invoer geeft exact dezelfde .ipk
 
 
 def make_icons():
     from PIL import Image, ImageDraw
     for name, size in (("icon.png", 80), ("largeIcon.png", 130)):
+        if os.path.exists(os.path.join(APP, name)):
+            continue  # iconen staan in git; niet opnieuw tekenen
         s = size * 4
         im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
         d = ImageDraw.Draw(im)
@@ -45,7 +47,8 @@ def make_icons():
 def tar_gz(entries):
     """entries: lijst van (pad in archief, bytes of None voor map)."""
     buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz", format=tarfile.GNU_FORMAT) as tf:
+    gz = gzip.GzipFile(fileobj=buf, mode="wb", mtime=0)
+    with tarfile.open(fileobj=gz, mode="w", format=tarfile.GNU_FORMAT) as tf:
         for path, data in entries:
             ti = tarfile.TarInfo(path)
             ti.uid = ti.gid = 0
@@ -59,6 +62,7 @@ def tar_gz(entries):
                 ti.size = len(data)
                 ti.mode = 0o644
                 tf.addfile(ti, io.BytesIO(data))
+    gz.close()
     return buf.getvalue()
 
 
@@ -102,7 +106,7 @@ def build_ipk():
     ipk = os.path.join(DIST, ipk_name)
     if os.path.exists(ipk):
         os.remove(ipk)
-    subprocess.check_call(["ar", "rc", ipk, "debian-binary", "control.tar.gz",
+    subprocess.check_call(["ar", "rcD", ipk, "debian-binary", "control.tar.gz",
                            "data.tar.gz"], cwd=tmp)
     for fn in os.listdir(tmp):
         os.remove(os.path.join(tmp, fn))
